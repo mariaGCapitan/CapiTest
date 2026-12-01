@@ -143,6 +143,8 @@ body.entrada .top-in { display: none; }
 @media (prefers-color-scheme: dark) { .tabs a .ico.ayuda { filter: grayscale(1) invert(1); opacity: .6; } }
 
 main { max-width: 760px; margin: 0 auto; padding: 16px; }
+#netwarn { max-width: 728px; margin: 16px auto -4px; }
+@media (max-width: 760px) { #netwarn { margin: 16px 16px -4px; } }
 
 /* Piezas comunes */
 h2.section { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--brand); margin: 24px 4px 8px; }

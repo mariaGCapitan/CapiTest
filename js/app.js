@@ -138,6 +138,12 @@ function showSync() {
   el.setAttribute('aria-label', syncText());
   const t = $('#synctext');
   if (t) t.textContent = syncText();
+  // Sin conexión con el servidor: que se vea en cualquier pantalla y se sepa que es la red de este móvil.
+  const w = $('#netwarn');
+  if (w) {
+    w.hidden = !(net.server && net.user && net.state === 'offline');
+    if (!w.hidden) w.textContent = 'Desde la red de este móvil no llega la conexión con el servidor de CapiTest. Puedes seguir trabajando: lo que hagas se guarda en el móvil y se sube cuando vuelva la conexión. Si tarda, prueba con otra wifi o con datos.';
+  }
 }
 function syncText() {
   const n = net.pending ? ` ${plural(net.pending, 'cambio sin subir', 'cambios sin subir')}.` : '';
@@ -1972,7 +1978,7 @@ async function init() {
   if (invite && net.server) viewInvite(invite[1]);
   else if (step === 'login') showLogin();
   else if (step === 'password') { state.gate = viewPassword; viewPassword(true); }
-  else if (step === 'needs-network') bare('CapiTest', '<p class="empty">Para entrar hace falta conexión con el servidor del centro</p>');
+  else if (step === 'needs-network') bare('CapiTest', '<p class="empty">Parece que hay un problema con la conexión a internet de este dispositivo. Prueba a cambiar de ubicación o a conectarte a una red wifi</p>');
   else { route(); runSync(); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
