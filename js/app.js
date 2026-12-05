@@ -295,7 +295,7 @@ function examForm(exam) {
   const modules = [...new Set(state.exams.map(e => e.module).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
   const e = exam || { title: '', module: modules[0] || '', groupId: ownGroups()[0].id, penalty: 0.25, shuffleQ: true, shuffleO: true, sheet: 'guias' };
   const known = PENALTIES.some(p => Math.abs(p.v - e.penalty) < 1e-6);
-  const s = modal(`<h3>${exam ? 'Datos del examen' : 'Nuevo examen'}</h3>
+  const s = modal(`<h3>${exam ? 'Configuración del examen' : 'Nuevo examen'}</h3>
     <form id="ef">
       ${modules.length ? `<label class="field"><span>Módulo</span>
         <select name="modsel">
@@ -360,7 +360,7 @@ function examForm(exam) {
     if (imported) { target.questions = imported.questions; target.open = imported.open; }
     await saveExam(target);
     closeModal();
-    if (exam) { toast('Datos del examen guardados'); route(); return; }
+    if (exam) { toast('Configuración guardada'); route(); return; }
     if (!imported) toast(`Examen «${title}» creado`);
     location.hash = `#/examen/${target.id}`;
     if (imported) setTimeout(() => importSummary(imported, target), 50);
@@ -617,7 +617,7 @@ function viewExam(id, tab) {
   };
   const tabs = [['preguntas', 'Preguntas'], ['imprimir', 'Imprimir'], ['corregir', 'Corregir'], ['notas', 'Notas']];
   const canShare = net.server && net.user && !sharedBy(exam);
-  main().innerHTML = `<div class="seg">${tabs.map(([k, t]) => `<a href="#/examen/${id}/${k}" class="${k === tab ? 'on' : ''} ${!exam.printed && (k === 'corregir' || k === 'notas') ? 'off' : ''}">${t}</a>`).join('')}<a href="#" id="edit">Datos</a>${canShare ? '<a href="#" id="share">Compartir</a>' : ''}</div>
+  main().innerHTML = `<div class="seg">${tabs.map(([k, t]) => `<a href="#/examen/${id}/${k}" class="${k === tab ? 'on' : ''} ${!exam.printed && (k === 'corregir' || k === 'notas') ? 'off' : ''}">${t}</a>`).join('')}<a href="#" id="edit">Configuración</a>${canShare ? '<a href="#" id="share">Compartir</a>' : ''}</div>
     ${sharedBy(exam) ? `<div class="banner info">Examen de <b>${esc(exam.ownerName || 'otra cuenta')}</b> compartido contigo: puedes corregir y ver las notas. Las preguntas y los datos solo los cambia quien lo creó.</div>` : ''}
     <div id="tab"></div>`;
   $('#edit').onclick = e => { e.preventDefault(); examForm(exam); };
@@ -631,7 +631,7 @@ function tabQuestions(exam, el) {
   const max = maxQuestions(nopt(exam));
   const g = groupById(exam.groupId);
   let html = `<p class="muted">${esc(exam.module)} · ${esc(g?.name || 'Sin grupo')} · ${penaltyText(exam.penalty)}</p>`;
-  if (!g) html += `<div class="banner warn">Este examen no tiene grupo. Elígelo en la pestaña Datos.</div>`;
+  if (!g) html += `<div class="banner warn">Este examen no tiene grupo. Elígelo en la pestaña Configuración.</div>`;
   if (n > max) html += `<div class="banner bad">Hay ${n} preguntas y en la hoja caben ${max}. Quita alguna para poder imprimir.</div>`;
   if (exam.printed && printState(exam, g) === 'stale') html += `<div class="banner warn">Has cambiado preguntas después de imprimir. Las hojas impresas ya no valen: vuelve a generar el PDF.</div>`;
   html += `<div class="row" style="margin-bottom:12px">
