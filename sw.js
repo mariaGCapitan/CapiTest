@@ -1,7 +1,7 @@
 // Permite abrir CapiTest sin conexión. Primero intenta la red (para tener siempre la última versión)
 // y, si no hay, usa la copia guardada.
 
-const CACHE = 'capitest-v69';
+const CACHE = 'capitest-v70';
 const SLOW_MS = 4000; // lo que se espera al servidor antes de abrir con la copia guardada
 const FILES = [
   './', 'index.html', 'manual.html', 'manifest.webmanifest', 'css/app.css',

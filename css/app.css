@@ -296,6 +296,10 @@ table.list td.num, table.list th.num { text-align: right; font-variant-numeric: 
   border-radius: 16px 16px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
 }
 .modal h3 { margin: 0 0 14px; font-size: 1.1rem; }
+/* Confirmaciones y avisos: más estrechos y centrados, por encima de la ventana que haya abierta */
+.modal.ask { align-items: center; z-index: 60; padding: 16px; }
+.modal.ask .sheet { max-width: 420px; border-radius: 16px; box-shadow: var(--shadow); }
+.ask-msg { margin: 0 0 16px; white-space: pre-line; line-height: 1.45; }
 @media (min-width: 700px) {
   .modal { align-items: center; }
   .modal .sheet { border-radius: 16px; }

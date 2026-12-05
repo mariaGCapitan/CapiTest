@@ -197,7 +197,47 @@ function modal(html) {
   document.body.appendChild(m);
   return m.firstElementChild;
 }
-function closeModal() { $('.modal')?.remove(); }
+function closeModal() { $('.modal:not(.ask)')?.remove(); }
+
+// Confirmaciones, avisos y campos para escribir con ventana propia, encima de la que haya abierta.
+// No se usan las del navegador (confirm, alert, prompt): no llevan el estilo de la app y Safari a veces no las muestra.
+function dialog(html) {
+  const m = document.createElement('div');
+  m.className = 'modal ask';
+  m.innerHTML = `<div class="sheet" role="alertdialog" aria-modal="true">${html}</div>`;
+  document.body.appendChild(m);
+  return m.firstElementChild;
+}
+function ask(msg, { ok = 'Aceptar', danger = false } = {}) {
+  return new Promise(resolve => {
+    const s = dialog(`<p class="ask-msg">${esc(msg)}</p>
+      <div class="row end"><button class="btn" data-no>Cancelar</button><button class="btn ${danger ? 'danger' : 'primary'}" data-yes>${esc(ok)}</button></div>`);
+    const done = v => { s.parentElement.remove(); resolve(v); };
+    s.querySelector('[data-no]').onclick = () => done(false);
+    s.querySelector('[data-yes]').onclick = () => done(true);
+    s.querySelector('[data-yes]').focus();
+  });
+}
+function notice(msg) {
+  return new Promise(resolve => {
+    const s = dialog(`<p class="ask-msg">${esc(msg)}</p><div class="row end"><button class="btn primary" data-yes>Aceptar</button></div>`);
+    s.querySelector('[data-yes]').onclick = () => { s.parentElement.remove(); resolve(); };
+    s.querySelector('[data-yes]').focus();
+  });
+}
+// Devuelve lo escrito, o null si se cancela.
+function askText(label, value = '', { ok = 'Guardar', cancel = true } = {}) {
+  return new Promise(resolve => {
+    const s = dialog(`<form><label class="field"><span>${esc(label)}</span><input type="text" value="${esc(value)}" autocomplete="off"></label>
+      <div class="row end">${cancel ? '<button type="button" class="btn" data-no>Cancelar</button>' : ''}<button class="btn primary">${esc(ok)}</button></div></form>`);
+    const input = s.querySelector('input');
+    const done = v => { s.parentElement.remove(); resolve(v); };
+    s.querySelector('form').onsubmit = e => { e.preventDefault(); done(input.value); };
+    if (cancel) s.querySelector('[data-no]').onclick = () => done(null);
+    input.focus();
+    input.select();
+  });
+}
 
 function stopScanner() {
   if (state.scanner) { state.scanner.stop(); state.scanner = null; }
@@ -268,7 +308,7 @@ function viewExams() {
 
 async function deleteExam(exam) {
   if (sharedBy(exam)) { toast(`Solo ${exam.ownerName || 'quien lo creó'} puede borrar este examen`); return false; }
-  if (!confirm(`¿Borrar el examen «${exam.title}» y todas sus notas? No se puede deshacer.`)) return false;
+  if (!await ask(`¿Borrar el examen «${exam.title}» y todas sus notas? No se puede deshacer.`, { ok: 'Borrar', danger: true })) return false;
   await db.del('exams', exam.id);
   state.exams = state.exams.filter(x => x.id !== exam.id);
   await queue('exam', exam.id, null, Date.now(), true);
@@ -518,7 +558,7 @@ function viewOpen(examId, qid) {
     });
     if ($('#rmimg')) $('#rmimg').onclick = () => { collect(); q.image = null; render(); };
     if ($('#del')) $('#del').onclick = async () => {
-      if (!confirm('¿Borrar esta pregunta? Habrá que repartir de nuevo la nota.')) return;
+      if (!await ask('¿Borrar esta pregunta? Habrá que repartir de nuevo la nota.', { ok: 'Borrar', danger: true })) return;
       exam.open = exam.open.filter(x => x.id !== q.id);
       await saveExam(exam);
       toast('Pregunta borrada');
@@ -609,9 +649,9 @@ function viewExam(id, tab) {
   if (!exam) { location.hash = '#/'; return; }
   setNav('examenes');
   setHeader(exam.title, '#/', net.server ? '' : '<button class="btn small" id="xpt">Exportar</button>');
-  if (!net.server) $('#xpt').onclick = () => {
-    if (!exam.printed && !confirm('Aún no has generado el PDF de este examen. Para corregirlo en otro dispositivo, exporta después de generar el PDF. ¿Exportar igualmente?')) return;
-    if (exam.printed && printState(exam, groupById(exam.groupId)) === 'stale' && !confirm('Las preguntas han cambiado desde el último PDF. Genera el PDF otra vez antes de exportar. ¿Exportar igualmente?')) return;
+  if (!net.server) $('#xpt').onclick = async () => {
+    if (!exam.printed && !await ask('Aún no has generado el PDF de este examen. Para corregirlo en otro dispositivo, exporta después de generar el PDF. ¿Exportar igualmente?', { ok: 'Exportar' })) return;
+    if (exam.printed && printState(exam, groupById(exam.groupId)) === 'stale' && !await ask('Las preguntas han cambiado desde el último PDF. Genera el PDF otra vez antes de exportar. ¿Exportar igualmente?', { ok: 'Exportar' })) return;
     const g = groupById(exam.groupId);
     exportData({ groups: g ? [g] : [], exams: [exam] }, `CapiTest_examen_${safeName(exam.title)}.json`);
   };
@@ -695,7 +735,7 @@ function tabQuestions(exam, el) {
   $$('[data-odown]', el).forEach(b => (b.onclick = () => omove(+b.dataset.odown, 1)));
   $$('[data-odel]', el).forEach(b => (b.onclick = async () => {
     const i = +b.dataset.odel;
-    if (!confirm(`¿Borrar la pregunta ${n + i + 1}? Habrá que repartir de nuevo la nota.`)) return;
+    if (!await ask(`¿Borrar la pregunta ${n + i + 1}? Habrá que repartir de nuevo la nota.`, { ok: 'Borrar', danger: true })) return;
     open.splice(i, 1);
     await saveExam(exam);
     toast('Pregunta borrada');
@@ -712,7 +752,7 @@ function tabQuestions(exam, el) {
   $$('[data-del]', el).forEach(b => (b.onclick = async () => {
     const i = +b.dataset.del;
     const warn = exam.printed ? '\n\nEl examen ya está impreso: las hojas impresas dejarán de valer y habrá que generar el PDF otra vez.' : '';
-    if (!confirm(`¿Borrar la pregunta ${i + 1}?${warn}`)) return;
+    if (!await ask(`¿Borrar la pregunta ${i + 1}?${warn}`, { ok: 'Borrar', danger: true })) return;
     exam.questions.splice(i, 1);
     await saveExam(exam);
     toast('Pregunta borrada');
@@ -796,7 +836,7 @@ function viewQuestion(examId, qid) {
       render();
     }));
     if ($('#del')) $('#del').onclick = async () => {
-      if (!confirm('¿Borrar esta pregunta?')) return;
+      if (!await ask('¿Borrar esta pregunta?', { ok: 'Borrar', danger: true })) return;
       exam.questions = exam.questions.filter(x => x.id !== q.id);
       await saveExam(exam);
       toast('Pregunta borrada');
@@ -926,7 +966,7 @@ async function shareDialog(exam) {
       if (list.some(x => x.usuario === u)) return toast('Ya lo tiene compartido');
       send(u, false);
     };
-    $$('[data-unshare]', s).forEach(b => (b.onclick = () => { if (confirm('¿Dejar de compartir el examen? Las notas que haya corregido se quedan.')) send(b.dataset.unshare, true); }));
+    $$('[data-unshare]', s).forEach(b => (b.onclick = async () => { if (await ask('¿Dejar de compartir el examen? Las notas que haya corregido se quedan.', { ok: 'Dejar de compartir', danger: true })) send(b.dataset.unshare, true); }));
   };
   draw();
 }
@@ -1127,7 +1167,7 @@ function resultCard(exam, v, sheetId, printed, photo) {
   $('#save').onclick = async () => {
     const sid = reserve ? $('#who').value : v.studentId;
     if (!sid) return toast('Elige de quién es la hoja');
-    if (reserve && exam.results[sid] && !confirm('Esa persona ya tiene nota. ¿Sustituirla?')) return;
+    if (reserve && exam.results[sid] && !await ask('Esa persona ya tiene nota. ¿Sustituirla?', { ok: 'Sustituir' })) return;
     const name = students.find(s => s.id === sid)?.name || '';
     const open = reserve ? { ...(exam.results[sid]?.open || {}), ...scores } : scores;
     exam.results[sid] = { sheetId, answers: printedToAnswers(v, printed), open, at: Date.now(), name };
@@ -1217,7 +1257,7 @@ function studentDetail(exam, sid, name, done) {
   upd();
   s.querySelector('[data-close]').onclick = closeModal;
   if (s.querySelector('#rm')) s.querySelector('#rm').onclick = async () => {
-    if (!confirm('¿Borrar la nota de esta persona?')) return;
+    if (!await ask('¿Borrar la nota de esta persona?', { ok: 'Borrar', danger: true })) return;
     delete exam.results[sid];
     await saveResult(exam, sid);
     toast('Nota borrada');
@@ -1291,7 +1331,7 @@ function viewGroup(id) {
   if ($('#sort')) $('#sort').onclick = async () => { g.students.sort((a, b) => a.name.localeCompare(b.name, 'es')); await saveGroup(g); viewGroup(id); };
   $$('[data-del]').forEach(b => (b.onclick = async () => {
     const s = g.students.find(x => x.id === b.dataset.del);
-    if (!confirm(`¿Quitar a ${s.name} del grupo? Sus notas ya guardadas se conservan.`)) return;
+    if (!await ask(`¿Quitar a ${s.name} del grupo? Sus notas ya guardadas se conservan.`, { ok: 'Quitar', danger: true })) return;
     g.students = g.students.filter(x => x !== s);
     await saveGroup(g);
     toast(`${s.name} quitado del grupo`);
@@ -1299,7 +1339,7 @@ function viewGroup(id) {
   }));
   $$('[data-rn]').forEach(b => (b.onclick = async () => {
     const s = g.students.find(x => x.id === b.dataset.rn);
-    const typed = prompt('Nombre', s.name);
+    const typed = await askText('Nombre', s.name);
     if (!typed || !typed.trim()) return;
     const n = personName(typed.trim(), g, s);
     if (!n) return;
@@ -1314,8 +1354,8 @@ function viewGroup(id) {
   }
   $('#delg').onclick = async () => {
     const used = state.exams.filter(e => e.groupId === g.id);
-    if (used.length) return alert(`No se puede borrar: ${used.length === 1 ? 'lo usa 1 examen. Bórralo o cámbiale' : `lo usan ${used.length} exámenes. Bórralos o cámbiales`} el grupo antes.`);
-    if (!confirm(`¿Borrar el grupo «${g.name}»?`)) return;
+    if (used.length) return notice(`No se puede borrar: ${used.length === 1 ? 'lo usa 1 examen. Bórralo o cámbiale' : `lo usan ${used.length} exámenes. Bórralos o cámbiales`} el grupo antes.`);
+    if (!await ask(`¿Borrar el grupo «${g.name}»?`, { ok: 'Borrar', danger: true })) return;
     await db.del('groups', g.id);
     state.groups = state.groups.filter(x => x.id !== g.id);
     await queue('group', g.id, null, Date.now(), true);
@@ -1554,8 +1594,8 @@ function viewSettings() {
     if (file) await importData(file);
   };
   if ($('#wipe')) $('#wipe').onclick = async () => {
-    if (!confirm('¿Borrar TODOS los grupos, exámenes y notas de este dispositivo? No se puede deshacer.')) return;
-    if (prompt('Escribe BORRAR para confirmar') !== 'BORRAR') return;
+    if (!await ask('¿Borrar TODOS los grupos, exámenes y notas de este dispositivo? No se puede deshacer.', { ok: 'Borrar', danger: true })) return;
+    if ((await askText('Escribe BORRAR para confirmar', '', { ok: 'Borrar' }))?.trim() !== 'BORRAR') return;
     await db.clearAll();
     await load();
     toast('Datos de este dispositivo borrados');
@@ -1583,7 +1623,7 @@ async function importData(file) {
     return here && a > b ? `\n· «${here.title}»: aquí tiene ${plural(a, 'nota', 'notas')} y la copia trae ${b}.` : '';
   }).join('');
   const warn = lost ? `\n\nOjo, perderías notas:${lost}` : '';
-  if (!confirm(`La copia trae ${what}. Se añade a lo que ya hay; lo que coincida se sustituye.${warn}\n\n¿Seguir?`)) return;
+  if (!await ask(`La copia trae ${what}. Se añade a lo que ya hay; lo que coincida se sustituye.${warn}\n\n¿Seguir?`, { ok: 'Seguir' })) return;
   for (const g of groups) await saveGroup(g);
   for (const x of exams) {
     const before = Object.keys(examById(x.id)?.results || {});
@@ -1803,7 +1843,7 @@ function viewAccount() {
   $('#chpass').onclick = () => { state.gate = viewPassword; state.gate(); };
   $('#out').onclick = async () => {
     await runSync();
-    if (net.pending && !confirm(`Hay ${plural(net.pending, 'cambio sin subir al servidor que se perderá', 'cambios sin subir al servidor que se perderán')}. ¿Cerrar sesión igualmente?`)) return;
+    if (net.pending && !await ask(`Hay ${plural(net.pending, 'cambio sin subir al servidor que se perderá', 'cambios sin subir al servidor que se perderán')}. ¿Cerrar sesión igualmente?`, { ok: 'Cerrar sesión', danger: true })) return;
     await logout();
     await load();
     location.hash = '#/';
@@ -1834,7 +1874,7 @@ El enlace caduca en 7 días y solo se puede usar una vez.`;
     <button class="btn block" style="margin-top:8px" id="copy">Copiar el enlace</button>
     <div class="row end" style="margin-top:12px"><button class="btn" data-close>Hecho</button></div>`);
   s.querySelector('#copy').onclick = async () => {
-    try { await navigator.clipboard.writeText(url); toast('Enlace copiado'); } catch { prompt('Copia el enlace', url); }
+    try { await navigator.clipboard.writeText(url); toast('Enlace copiado'); } catch { await askText('Copia el enlace', url, { ok: 'Hecho', cancel: false }); }
   };
   s.querySelector('[data-close]').onclick = () => { closeModal(); viewUsers(); };
 }
@@ -1907,7 +1947,7 @@ async function viewUsers() {
   $$('[data-ok]').forEach(b => (b.onclick = () => newUser(sol.find(r => r.id === +b.dataset.ok))));
   $$('[data-no]').forEach(b => (b.onclick = async () => {
     const r = sol.find(x => x.id === +b.dataset.no);
-    if (!confirm(`¿Rechazar la solicitud de ${r.nombre}? No se le avisará.`)) return;
+    if (!await ask(`¿Rechazar la solicitud de ${r.nombre}? No se le avisará.`, { ok: 'Rechazar', danger: true })) return;
     try { await api(`solicitudes/${r.id}/rechazar`, {}); toast('Solicitud rechazada'); viewUsers(); } catch (e) { toast(e.message); }
   }));
   $$('[data-edit]').forEach(b => (b.onclick = () => {
@@ -1950,7 +1990,7 @@ async function viewUsers() {
   }));
   $$('[data-reset]').forEach(b => (b.onclick = async () => {
     const u = list.find(x => x.id === +b.dataset.reset);
-    if (!confirm(`¿Crear una invitación nueva para ${u.nombre}? Su contraseña dejará de valer y se cerrarán sus sesiones.`)) return;
+    if (!await ask(`¿Crear una invitación nueva para ${u.nombre}? Su contraseña dejará de valer y se cerrarán sus sesiones.`, { ok: 'Crear invitación' })) return;
     try {
       showInvite(await api(`usuarios/${u.id}`, { invitar: true }));
     } catch (e) { toast(e.message); }
