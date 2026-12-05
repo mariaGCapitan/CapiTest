@@ -278,7 +278,7 @@ function examForm(exam) {
     const s = modal(`<h3>Examen compartido</h3>
       <p>Este examen es de <b>${esc(exam.ownerName || 'otra cuenta')}</b>. Puedes generar las hojas ya creadas, corregir y ver las notas, y lo que corrijas lo ve también ${esc(exam.ownerName || 'quien lo creó')}.</p>
       <p class="muted small">Las preguntas, el grupo y los datos del examen solo los puede cambiar quien lo creó.</p>
-      <div class="row end"><button class="btn primary" data-close>Vale</button></div>`);
+      <div class="row end"><button class="btn primary" data-close>Aceptar</button></div>`);
     s.querySelector('[data-close]').onclick = closeModal;
     return;
   }
@@ -374,7 +374,7 @@ function importSummary(res, exam = null) {
     <p><b>${res.questions.length}</b> ${res.questions.length === 1 ? 'pregunta de test importada' : 'preguntas de test importadas'}${nOpen ? ` y <b>${nOpen}</b> para corregir a mano` : ''}.</p>
     ${hand.length ? `<div class="banner info"><b>Se corrigen a mano (${hand.length})</b><ul class="small">${hand.map(w => `<li>${esc(w)}</li>`).join('')}</ul><span class="small">Se imprimen con espacio para responder.</span></div>` : ''}
     ${check.length ? `<div class="banner warn"><b>Revisa estas preguntas (${check.length})</b><ul class="small">${check.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
-    <div class="row end"><button class="btn primary" data-close>${nOpen && exam ? 'Repartir la nota' : 'Vale'}</button></div>`);
+    <div class="row end"><button class="btn primary" data-close>${nOpen && exam ? 'Repartir la nota' : 'Aceptar'}</button></div>`);
   s.querySelector('[data-close]').onclick = () => {
     closeModal();
     if (nOpen && exam) pointsDialog(exam);
@@ -1680,7 +1680,7 @@ function forgotDialog(usuario) {
       await api('olvido', { usuario: ev.target.elements.usuario.value.trim() });
       s.querySelector('#fgf').outerHTML = `<p>Si el usuario existe y tiene correo, en unos minutos te llegará un enlace. Caduca en 2 horas.</p>
         <p class="muted small">Mira también en la carpeta de spam. Si no llega, pide a la administración un enlace nuevo.</p>
-        <div class="row end"><button class="btn primary" data-close>Vale</button></div>`;
+        <div class="row end"><button class="btn primary" data-close>Aceptar</button></div>`;
       s.querySelector('[data-close]').onclick = closeModal;
     } catch (e) {
       toast(e instanceof ApiError ? e.message : 'No hay conexión con el servidor');
@@ -1706,7 +1706,7 @@ function registerDialog() {
       await api('registro', { nombre: f.nombre.value.trim(), correo: f.correo.value.trim() });
       s.querySelector('#rgf').outerHTML = `<p>Petición enviada. Cuando te den de alta, te llegará un correo a <b>${esc(f.correo.value.trim().toLowerCase())}</b> para elegir tu contraseña.</p>
         <p class="muted small">Mira también en la carpeta de spam.</p>
-        <div class="row end"><button class="btn primary" data-close>Vale</button></div>`;
+        <div class="row end"><button class="btn primary" data-close>Aceptar</button></div>`;
       s.querySelector('[data-close]').onclick = closeModal;
     } catch (e) {
       toast(e instanceof ApiError ? e.message : 'No hay conexión con el servidor');
