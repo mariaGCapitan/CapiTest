@@ -157,8 +157,11 @@ function syncText() {
 // Logos de los exámenes: sin elegir (null) salen los del centro; false = sin logo.
 const DEFAULT_LOGOS = { logoL: 'img/logo_junta.png', logoR: 'img/logo_gc.png' };
 const logoCache = {};
+// Mientras no se haya tocado el campo, en la hoja sale el nombre con el que se dio de alta la cuenta.
+const profesorDe = st => st.profesor ?? net.user?.nombre ?? '';
+
 async function printSettings() {
-  const s = { ...state.settings };
+  const s = { ...state.settings, profesor: profesorDe(state.settings) };
   for (const k of ['logoL', 'logoR']) {
     if (s[k] === false) { s[k] = null; continue; }
     if (s[k]) continue;
@@ -1491,7 +1494,7 @@ function viewSettings() {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   main().innerHTML = `
     <div class="card">
-      <label class="field"><span>Profesor/a (sale en la hoja)</span><input type="text" id="prof" value="${esc(st.profesor || '')}"></label>
+      <label class="field"><span>Profesor/a (sale en la hoja)</span><input type="text" id="prof" value="${esc(profesorDe(st))}"></label>
       <label class="field" style="margin-bottom:0"><span>Centro (sale en la hoja)</span><input type="text" id="centro" value="${esc(st.centro || '')}"></label>
     </div>
     <h2 class="section">Logos de los exámenes</h2>

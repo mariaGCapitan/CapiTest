@@ -104,7 +104,7 @@ function drawAnswerSheet(doc, exam, settings, v, person) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(60);
-    doc.text(pdfText((exam.module || '').toUpperCase()), L, 30, { maxWidth: W });
+    doc.text(pdfText([(exam.module || '').toUpperCase(), settings.profesor && `Prof.: ${settings.profesor}`].filter(Boolean).join(' · ')), L, 30, { maxWidth: W });
     doc.setTextColor(0);
     doc.setFontSize(13);
     const title = doc.splitTextToSize(pdfText(exam.title), W).slice(0, 2);
@@ -197,7 +197,7 @@ function drawAnswerSheet(doc, exam, settings, v, person) {
 const hasBrand = s => !!(s.logoL || s.logoR);
 
 // Logo izquierdo con el nombre del módulo al lado y logo derecho alineado a x1.
-function drawBrand(doc, settings, module, x0, x1, y, h) {
+function drawBrand(doc, settings, module, x0, x1, y, h, teacher) {
   const { logoL: lo, logoR: ro } = settings;
   let x = x0;
   if (lo) {
@@ -217,6 +217,16 @@ function drawBrand(doc, settings, module, x0, x1, y, h) {
     doc.setTextColor(30);
     const lines = doc.splitTextToSize(pdfText(module.toUpperCase()), Math.min(48, right - x - 4)).slice(0, 3);
     doc.text(lines, x, y + h / 2 - (lines.length - 1) * 1.65 + 1.1, { lineHeightFactor: 1.15 });
+    doc.setTextColor(0);
+  }
+  // A la derecha, antes del logo, quien pone el examen (como el módulo a la izquierda)
+  if (teacher) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(30);
+    const xr = ro ? right - 2.5 : x1;
+    const lines = doc.splitTextToSize(pdfText(`Prof.: ${teacher}`), Math.min(48, xr - 136)).slice(0, 3);
+    doc.text(lines, xr, y + h / 2 - (lines.length - 1) * 1.65 + 1.1, { align: 'right', lineHeightFactor: 1.15 });
     doc.setTextColor(0);
   }
 }
@@ -269,7 +279,7 @@ function drawQuestions(doc, exam, settings, v, label) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(110);
-    if (page > 1 || !hasBrand(settings)) doc.text(pdfText(`${exam.title} · ${label}`), M.left, 12, { maxWidth: 140 });
+    if (page > 1 || !hasBrand(settings)) doc.text(pdfText([exam.title, label, settings.profesor && `Prof.: ${settings.profesor}`].filter(Boolean).join(' · ')), M.left, 12, { maxWidth: 160 });
     doc.text(`Página ${page}`, M.right, page > 1 || !hasBrand(settings) ? 12 : 290, { align: 'right' });
     doc.setTextColor(0);
   };
@@ -277,7 +287,7 @@ function drawQuestions(doc, exam, settings, v, label) {
   header();
   let y = M.top;
   if (hasBrand(settings)) {
-    drawBrand(doc, settings, exam.module, M.left, M.right, 10, 12);
+    drawBrand(doc, settings, exam.module, M.left, M.right, 10, 12, settings.profesor);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     const t = doc.splitTextToSize(pdfText(exam.title), 56).slice(0, 2);
