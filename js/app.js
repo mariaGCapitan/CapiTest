@@ -829,7 +829,7 @@ function tabPrint(exam, el) {
   }
   const st = printState(exam, g);
   const n = exam.questions.length, max = maxQuestions(nopt(exam));
-  const opts = exam.printOpts || { duplex: false, reserves: 3 };
+  const opts = exam.printOpts || { duplex: false, reserves: 0 };
   let html = '';
   if (!n) { el.innerHTML = `<p class="empty">Primero importa las preguntas</p>`; return; }
   if (n > max) { el.innerHTML = `<div class="banner bad">Hay ${n} preguntas y en la hoja caben ${max}.</div>`; return; }
