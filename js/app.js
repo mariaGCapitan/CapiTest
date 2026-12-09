@@ -903,7 +903,7 @@ function tabPrint(exam, el) {
       exam.printed = buildPrint(exam, g, reserves);
       if (!sharedBy(exam)) await saveExam(exam);
       const blob = examPDF(exam, g, await printSettings(), { duplex });
-      state.pdf = { blob, filename: `CapiTest_${safeName(exam.title)}.pdf` };
+      state.pdf = { blob, filename: `CapiTest_${[exam.module, exam.title].filter(Boolean).map(safeName).join('_')}.pdf` };
       tabPrint(exam, el);
       showPdfOut();
     } catch (e) {
@@ -1879,7 +1879,7 @@ El enlace caduca en 7 días y solo se puede usar una vez.`;
   s.querySelector('[data-close]').onclick = () => { closeModal(); viewUsers(); };
 }
 
-// Estado de la cuenta: invitación pendiente o caducada, o última entrada.
+// Estado de la cuenta: invitación pendiente o caducada, o la última vez que usó la aplicación.
 function userState(u, ahora) {
   const day = ts => new Date(ts * 1000).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
   if (u.invitacion && u.cambiar_clave) {
@@ -1887,8 +1887,8 @@ function userState(u, ahora) {
       ? `<span class="badge warn">Invitación enviada</span> aún no ha elegido contraseña · el enlace caduca el ${day(u.invitacion)}`
       : '<span class="badge bad">Enlace caducado</span> pulsa «Nueva invitación» para enviarle otro';
   }
-  return u.ultimo_acceso
-    ? `<span class="badge ok">Activa</span> último acceso: ${fmtDate(u.ultimo_acceso * 1000)}`
+  return u.ultimo_uso
+    ? `<span class="badge ok">Activa</span> usó la app por última vez: ${fmtDate(u.ultimo_uso * 1000)}`
     : '<span class="badge">Sin entrar todavía</span>';
 }
 

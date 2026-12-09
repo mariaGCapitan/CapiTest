@@ -5,7 +5,7 @@ import re
 import sqlite3
 import time
 
-VERSION = 4
+VERSION = 5
 
 SCHEMA = """
 CREATE TABLE usuarios (
@@ -86,6 +86,11 @@ CREATE TABLE compartidos (
 CREATE INDEX compartidos_usuario ON compartidos(user_id);
 """
 
+# Última vez que la cuenta usó la aplicación (cualquier petición con sesión), no solo cuándo inició sesión.
+SCHEMA_5 = """
+ALTER TABLE usuarios ADD COLUMN ultimo_uso INTEGER;
+"""
+
 KINDS = ('group', 'exam', 'result', 'settings')
 ID_RE = re.compile(r'^[A-Za-z0-9_-]{1,40}(/[A-Za-z0-9_-]{1,40})?$')
 PAGE_ROWS = 200
@@ -117,7 +122,7 @@ def migrate(path):
         # BEGIN IMMEDIATE: los dos procesos del servidor arrancan a la vez y solo uno debe migrar.
         con.execute('BEGIN IMMEDIATE')
         version = con.execute('PRAGMA user_version').fetchone()[0]
-        for number, sql in ((1, SCHEMA), (2, SCHEMA_2), (3, SCHEMA_3), (4, SCHEMA_4)):
+        for number, sql in ((1, SCHEMA), (2, SCHEMA_2), (3, SCHEMA_3), (4, SCHEMA_4), (5, SCHEMA_5)):
             if version < number:
                 for statement in _statements(sql):
                     con.execute(statement)

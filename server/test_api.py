@@ -400,18 +400,27 @@ class InvitacionPorCorreo(Base):
 
 
 class EstadoCuentas(Base):
-    def test_invitado_y_ultimo_acceso(self):
+    def test_invitado_y_ultimo_uso(self):
         adm = self.client('maria')
         nueva = adm.post('/api/usuarios', json={'usuario': 'nueva', 'nombre': 'Nueva', 'correo': 'n@ejemplo.es'}, headers=H).get_json()
         lista = {u['usuario']: u for u in adm.get('/api/usuarios').get_json()['usuarios']}
         self.assertIsNotNone(lista['nueva']['invitacion'])
         self.assertTrue(lista['nueva']['cambiar_clave'])
-        self.assertIsNone(lista['nueva']['ultimo_acceso'])
-        self.assertIsNotNone(lista['maria']['ultimo_acceso'])
+        self.assertFalse(lista['nueva']['ultimo_uso'])
+        self.assertTrue(lista['maria']['ultimo_uso'])
         self.app.test_client().post('/api/invitacion', json={'token': nueva['token'], 'nueva': 'otra-clave-larga'}, headers=H)
         lista = {u['usuario']: u for u in adm.get('/api/usuarios').get_json()['usuarios']}
         self.assertIsNone(lista['nueva']['invitacion'])
-        self.assertIsNotNone(lista['nueva']['ultimo_acceso'])
+        self.assertTrue(lista['nueva']['ultimo_uso'])
+
+    def test_ultimo_uso_sin_volver_a_entrar(self):
+        # Con la sesión ya abierta, sincronizar cuenta como usar la aplicación (no hace falta volver a entrar).
+        adm = self.client('maria')
+        with db.connect(self.path) as c:
+            c.execute("UPDATE usuarios SET ultimo_uso = 1000 WHERE usuario = 'maria'")
+            c.execute("UPDATE eventos SET at = 1000 WHERE usuario = 'maria'")
+        lista = {u['usuario']: u for u in adm.get('/api/usuarios').get_json()['usuarios']}
+        self.assertGreater(lista['maria']['ultimo_uso'], 1000)
 
 
 if __name__ == '__main__':

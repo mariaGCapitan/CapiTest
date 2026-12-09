@@ -20,6 +20,7 @@ PUBLIC_DIRS = {'css', 'js', 'vendor', 'img', 'icons'}
 
 COOKIE = 'capitest_sesion'
 SESSION_DAYS = 30
+USE_EVERY = 5 * 60  # cada cuánto se apunta, como mucho, que una cuenta está usando la aplicación
 MIN_PASSWORD = 10
 LOCK_SECONDS = 15 * 60
 MAX_FAILS = {'usuario': 8, 'ip': 30}
@@ -117,6 +118,10 @@ def create_app(database=None, secure=None, behind_proxy=None):
             abort(make_response(error('Hay que cambiar la contraseña', 403)))
         if admin and not u['admin']:
             abort(make_response(error('Solo para administración', 403)))
+        # Se apunta como mucho una vez cada 5 minutos, para no escribir en cada sincronización.
+        now = db.now()
+        if (u['ultimo_uso'] or 0) < now - USE_EVERY:
+            con().execute('UPDATE usuarios SET ultimo_uso = ? WHERE id = ?', (now, u['id']))
         return u
 
     def set_session(resp, uid):
@@ -435,12 +440,13 @@ def create_app(database=None, secure=None, behind_proxy=None):
     @app.get('/api/usuarios')
     def list_users():
         need_user(admin=True)
-        # ultimo_acceso: última vez que entró (o eligió contraseña); invitacion: caducidad del enlace pendiente
+        # ultimo_uso: última vez que usó la aplicación; si no la ha usado desde que se apunta, la última vez que entró
+        # (o eligió contraseña). invitacion: caducidad del enlace pendiente
         # (con cambiar_clave = 1 es una invitación; con 0, un «he olvidado la contraseña» que no cambia nada aún).
         rows = con().execute(
             '''SELECT u.id, u.usuario, u.nombre, u.correo, u.admin, u.activo, u.cambiar_clave,
-                      (SELECT MAX(e.at) FROM eventos e WHERE e.usuario = u.usuario
-                         AND e.accion IN ('acceso', 'contraseña elegida con invitación')) AS ultimo_acceso,
+                      MAX(COALESCE(u.ultimo_uso, 0), COALESCE((SELECT MAX(e.at) FROM eventos e WHERE e.usuario = u.usuario
+                         AND e.accion IN ('acceso', 'contraseña elegida con invitación')), 0)) AS ultimo_uso,
                       (SELECT MAX(i.expira) FROM invitaciones i WHERE i.user_id = u.id) AS invitacion
                FROM usuarios u ORDER BY u.nombre''').fetchall()
         solicitudes = con().execute(
