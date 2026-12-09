@@ -53,5 +53,5 @@ export function examExcel(exam, group) {
   add(preg, 'Preguntas', [5, 60, 9, 11, 11, 12, ...Array(nmax).fill(5), 9]);
   const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-  return { blob, filename: `CapiTest_${safeName(exam.title)}.xlsx` };
+  return { blob, filename: `CapiTest_${[exam.module, exam.title].filter(Boolean).map(safeName).join('_')}.xlsx` };
 }
