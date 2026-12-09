@@ -285,7 +285,7 @@ function viewExams() {
     html += `<h2 class="section" style="color:${tono}">${esc(m)}</h2>`;
     for (const e of list.filter(x => (x.module || 'Sin módulo') === m)) {
       const g = groupById(e.groupId);
-      const total = g?.students.length || 0;
+      const total = takers(e, g)?.students.length || 0;
       const done = Object.keys(e.results || {}).length;
       html += `<div class="examrow"><a class="card" style="border-left:4px solid ${tono}" href="#/examen/${e.id}">
         <div class="card-title">${esc(e.title)}</div>
@@ -631,7 +631,14 @@ function importDialog(exam) {
 
 /* ---------- Un examen ---------- */
 
+// Alumnado que hace el examen: todo el grupo o solo quienes se marcaron al imprimir (por ejemplo, una recuperación).
+function takers(exam, group) {
+  const only = exam.printOpts?.only;
+  return group && only ? { ...group, students: group.students.filter(s => only.includes(s.id)) } : group;
+}
+
 function printState(exam, group) {
+  group = takers(exam, group);
   const p = exam.printed;
   if (!p) return 'never';
   if (p.layout !== layoutOf(exam)) return 'layout';
@@ -882,27 +889,45 @@ function tabPrint(exam, el) {
   if (st === 'layout') html += `<div class="banner warn">Has cambiado el tipo de hoja de respuestas. Al generar el PDF se crean hojas nuevas y las impresas antes dejan de valer.</div>`;
   if (st === 'partial') html += `<div class="banner info">Hay alumnado nuevo en el grupo. Al generar el PDF se le crea su versión; las del resto no cambian.</div>`;
   if (st === 'ok') html += `<div class="banner ok">Versiones creadas el ${fmtDate(exam.printed.at)}. Si vuelves a generar el PDF, cada alumno o alumna conserva su misma versión.</div>`;
+  const only = opts.only ? new Set(opts.only) : null;
+  const all = g?.students || [];
   html += `<div class="card">
       <p style="margin-top:0"><b>${n}</b> ${n === 1 ? 'pregunta' : 'preguntas'}${exam.open?.length ? ` de test y <b>${exam.open.length}</b> para corregir a mano` : ''} · <b>${g?.students.length || 0}</b> ${(g?.students.length || 0) === 1 ? 'alumno/a' : 'alumnos/as'} de ${esc(g?.name || '—')}<br>
       <span class="muted">${exam.shuffleQ ? 'Preguntas barajadas' : 'Preguntas en orden'} · ${exam.shuffleO ? 'respuestas barajadas' : 'respuestas en orden'}${exam.sheet === 'guias' ? ' · hoja con guías' : ''}</span></p>
       <label class="check"><input type="checkbox" id="duplex" ${opts.duplex ? 'checked' : ''}><span>Impresión a doble cara (la hoja de respuestas queda sola en su folio)</span></label>
+      ${all.length ? `<label class="check"><input type="checkbox" id="some" ${only ? 'checked' : ''}><span>Solo para una parte del grupo (por ejemplo, una recuperación)</span></label>
+      <div id="who" class="who" ${only ? '' : 'hidden'}>
+        <div class="row" style="margin-bottom:8px"><span class="grow muted small" id="whon"></span><button type="button" class="btn small" id="whoall">Todos</button><button type="button" class="btn small" id="whonone">Ninguno</button></div>
+        ${all.map(st => `<label class="check"><input type="checkbox" data-who="${st.id}" ${!only || only.has(st.id) ? 'checked' : ''}><span>${esc(st.name)}</span></label>`).join('')}
+      </div>` : ''}
       <label class="field"><span>Hojas de reserva sin nombre</span><input type="number" id="reserves" min="0" max="30" value="${opts.reserves}"></label>
       <button class="btn primary block" id="gen">Generar PDF</button>
     </div>
     <div id="out"></div>
     <p class="muted small">Cada alumno o alumna recibe la hoja de respuestas con su nombre y su código QR, y detrás su examen. Imprime al 100 % (tamaño real), sin «ajustar a la página».</p>`;
   el.innerHTML = html;
+  const picked = () => $$('[data-who]', el).filter(c => c.checked).map(c => c.dataset.who);
+  const count = () => { if ($('#whon')) $('#whon').textContent = `${picked().length} de ${all.length} marcados`; };
+  if ($('#some')) {
+    $('#some').onchange = () => { $('#who').hidden = !$('#some').checked; };
+    $('#whoall').onclick = () => { $$('[data-who]', el).forEach(c => (c.checked = true)); count(); };
+    $('#whonone').onclick = () => { $$('[data-who]', el).forEach(c => (c.checked = false)); count(); };
+    $$('[data-who]', el).forEach(c => (c.onchange = count));
+    count();
+  }
   $('#gen').onclick = async () => {
     const reserves = Math.max(0, Math.min(30, parseInt($('#reserves').value, 10) || 0));
     const duplex = $('#duplex').checked;
-    exam.printOpts = { duplex, reserves };
+    const some = $('#some')?.checked;
+    if (some && !picked().length && !reserves) return toast('Marca a quién es el examen o pon alguna hoja de reserva');
+    exam.printOpts = { duplex, reserves, ...(some ? { only: picked() } : {}) };
     const btn = $('#gen');
     btn.disabled = true;
     btn.textContent = 'Generando…';
     try {
-      exam.printed = buildPrint(exam, g, reserves);
+      exam.printed = buildPrint(exam, takers(exam, g), reserves);
       if (!sharedBy(exam)) await saveExam(exam);
-      const blob = examPDF(exam, g, await printSettings(), { duplex });
+      const blob = examPDF(exam, takers(exam, g), await printSettings(), { duplex });
       state.pdf = { blob, filename: `CapiTest_${[exam.module, exam.title].filter(Boolean).map(safeName).join('_')}.pdf` };
       tabPrint(exam, el);
       showPdfOut();
@@ -1053,7 +1078,7 @@ function answerGrid(container, exam, v, printed, onChange) {
 function tabScan(exam, el) {
   const g = groupById(exam.groupId);
   if (!exam.printed) { el.innerHTML = `<p class="empty">Primero genera el PDF en la pestaña Imprimir</p>`; return; }
-  const total = g?.students.length || 0;
+  const total = takers(exam, g)?.students.length || 0;
   el.innerHTML = `
     <div class="cam" id="cam"><div class="placeholder">Pulsa «Abrir cámara» y enfoca la hoja de respuestas.</div></div>
     <div class="row" style="margin:12px 0">
@@ -1174,7 +1199,7 @@ function resultCard(exam, v, sheetId, printed, photo) {
     await saveResult(exam, sid);
     toast(`Guardado: ${name}`);
     const c = $('#count');
-    if (c) c.textContent = `${Object.keys(exam.results).length} de ${students.length} corregidos.`;
+    if (c) c.textContent = `${Object.keys(exam.results).length} de ${takers(exam, g)?.students.length || 0} corregidos.`;
     next();
   };
 }
@@ -1188,13 +1213,13 @@ function tabGrades(exam, el) {
     el.innerHTML = `<p class="empty">Las notas aparecen cuando generes el PDF del examen y corrijas las hojas.<br><a href="#/examen/${exam.id}/imprimir">Ir a Imprimir</a></p>`;
     return;
   }
-  const students = [...(g?.students || [])];
+  const students = [...(takers(exam, g)?.students || [])];
   for (const [sid, r] of Object.entries(exam.results)) if (!students.some(s => s.id === sid)) students.push({ id: sid, name: r.name || '(fuera del grupo)' });
   const sm = summary(exam);
   const stats = questionStats(exam);
   el.innerHTML = `
     <div class="stats">
-      <div class="card"><b>${sm.n}/${g?.students.length || 0}</b><span class="muted small">corregidos</span></div>
+      <div class="card"><b>${sm.n}/${takers(exam, g)?.students.length || 0}</b><span class="muted small">corregidos</span></div>
       <div class="card"><b>${sm.n ? fmtNota(sm.media) : '–'}</b><span class="muted small">media</span></div>
       <div class="card"><b>${sm.aprobados}</b><span class="muted small">aprobados</span></div>
     </div>
@@ -1219,7 +1244,7 @@ function tabGrades(exam, el) {
       <div class="bar ${s.pct < 0.3 ? 'low' : s.pct < 0.5 ? 'mid' : ''}" style="margin:8px 0 4px"><i style="width:${Math.round(s.pct * 100)}%"></i></div>
       <div class="muted small">${s.n ? Math.round(s.pct * 100) + ' % aciertos · ' : ''}correcta ${keyLetters(s.q)} · ${s.q.options.map((_, j) => `${LETTERS[j]}: ${s.counts[j] || 0}`).join(' · ')} · blanco: ${s.blank}</div>
     </div>`).join('')}`;
-  const xl = () => examExcel(exam, g);
+  const xl = () => examExcel(exam, takers(exam, g));
   if ($('#xshare')) $('#xshare').onclick = () => { const x = xl(); shareFile(x.blob, x.filename, exam.title); };
   $('#xdl').onclick = () => { const x = xl(); downloadFile(x.blob, x.filename); };
   $$('tr[data-sid]', el).forEach(tr => (tr.onclick = () => studentDetail(exam, tr.dataset.sid, students.find(s => s.id === tr.dataset.sid)?.name, () => tabGrades(exam, el))));
