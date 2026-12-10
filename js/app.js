@@ -254,6 +254,7 @@ async function route() {
   window.scrollTo(0, 0);
   switch (parts[0]) {
     case '': case 'examenes': return viewExams();
+    case 'modulos': return viewModules();
     case 'grupos': return viewGroups();
     case 'grupo': return viewGroup(parts[1]);
     case 'examen':
@@ -309,11 +310,95 @@ function viewExams() {
 async function deleteExam(exam) {
   if (sharedBy(exam)) { toast(`Solo ${exam.ownerName || 'quien lo creó'} puede borrar este examen`); return false; }
   if (!await ask(`¿Borrar el examen «${exam.title}» y todas sus notas? No se puede deshacer.`, { ok: 'Borrar', danger: true })) return false;
+  await removeExam(exam);
+  toast(`Examen «${exam.title}» borrado`);
+  return true;
+}
+
+async function removeExam(exam) {
   await db.del('exams', exam.id);
   state.exams = state.exams.filter(x => x.id !== exam.id);
   await queue('exam', exam.id, null, Date.now(), true);
-  toast(`Examen «${exam.title}» borrado`);
-  return true;
+}
+
+/* ---------- Módulos ---------- */
+
+// Un módulo es el nombre que llevan los exámenes; aquí se cambia o se borra en todos los tuyos a la vez.
+function viewModules() {
+  setHeader('Módulos');
+  setNav('modulos');
+  const own = state.exams.filter(e => !sharedBy(e));
+  const mods = [...new Set(own.map(e => e.module).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  const shared = [...new Set(state.exams.filter(sharedBy).map(e => e.module).filter(m => m && !mods.includes(m)))];
+  const count = m => own.filter(e => e.module === m).length;
+  main().innerHTML = mods.length
+    ? `<div class="card"><ul class="students">${mods.map((m, i) => `<li><span>${esc(m)} <span class="muted small">· ${plural(count(m), 'examen', 'exámenes')}</span></span><button class="iconbtn" data-rn="${i}" aria-label="Cambiar el nombre">✎</button><button class="iconbtn" data-del="${i}" aria-label="Borrar">🗑️</button></li>`).join('')}</ul></div>
+      ${shared.length ? `<p class="muted small">${shared.map(esc).join(', ')}: ${shared.length === 1 ? 'es de un examen compartido contigo; solo lo puede cambiar quien lo creó' : 'son de exámenes compartidos contigo; solo los puede cambiar quien los creó'}.</p>` : ''}
+      <p class="muted small">Los módulos se crean al crear un examen.</p>`
+    : '<p class="empty">Todavía no hay módulos.<br>Se crean al crear un examen</p>';
+  $$('[data-rn]').forEach(b => (b.onclick = async () => {
+    const old = mods[b.dataset.rn];
+    const name = (await askText('Nombre del módulo', old))?.trim();
+    if (!name || name === old) return;
+    if (mods.includes(name) && !await ask(`Ya hay un módulo «${name}». Sus exámenes y los de «${old}» quedarán juntos. ¿Seguir?`, { ok: 'Seguir' })) return;
+    await moveExams(old, name);
+    toast(`Módulo «${name}» guardado`);
+    viewModules();
+  }));
+  $$('[data-del]').forEach(b => (b.onclick = () => deleteModule(mods[b.dataset.del], mods)));
+}
+
+async function moveExams(from, to) {
+  for (const e of state.exams.filter(x => !sharedBy(x) && x.module === from)) {
+    e.module = to;
+    await saveExam(e);
+  }
+}
+
+function deleteModule(m, mods) {
+  const list = state.exams.filter(e => !sharedBy(e) && e.module === m);
+  const others = mods.filter(x => x !== m);
+  const s = dialog(`<h3>Borrar «${esc(m)}»</h3>
+    <p class="ask-msg">Tiene ${plural(list.length, 'examen', 'exámenes')}: ${list.map(e => `«${esc(e.title)}»`).join(', ')}. ¿Qué hago con ${list.length === 1 ? 'él' : 'ellos'}?</p>
+    <form id="dm">
+      <label class="check"><input type="radio" name="what" value="move" checked><span>Pasarlos a otro módulo</span></label>
+      <div id="mv" style="margin:0 0 12px 30px">
+        ${others.length ? `<select name="to" class="block">${others.map(x => `<option>${esc(x)}</option>`).join('')}<option value="__new">Nuevo módulo…</option></select>` : '<input type="hidden" name="to" value="__new">'}
+        <input type="text" name="newto" placeholder="Nombre del módulo" ${others.length ? 'hidden' : ''} style="margin-top:8px">
+      </div>
+      <label class="check"><input type="radio" name="what" value="del"><span>Borrarlos también, con todas sus notas</span></label>
+      <div id="dl" style="margin:0 0 12px 30px" hidden>
+        <span class="muted small">No se puede deshacer. Para confirmar, escribe el nombre del módulo:</span>
+        <input type="text" name="sure" placeholder="${esc(m)}" style="margin-top:6px">
+      </div>
+      <div class="row end"><button type="button" class="btn" data-close>Cancelar</button><button class="btn danger" id="ok">Borrar módulo</button></div>
+    </form>`);
+  const f = s.querySelector('#dm');
+  const sync = () => {
+    const del = f.what.value === 'del';
+    s.querySelector('#mv').hidden = del;
+    s.querySelector('#dl').hidden = !del;
+    f.newto.hidden = del || f.to.value !== '__new';
+  };
+  f.what.forEach ? f.what.forEach(r => (r.onchange = sync)) : null;
+  if (f.to.tagName === 'SELECT') f.to.onchange = sync;
+  s.querySelector('[data-close]').onclick = () => s.remove();
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    if (f.what.value === 'del') {
+      if (f.sure.value.trim().toLowerCase() !== m.toLowerCase()) return toast('Escribe el nombre del módulo para confirmar');
+      for (const e of list) await removeExam(e);
+      toast(`Módulo «${m}» y ${plural(list.length, 'examen borrado', 'exámenes borrados')}`);
+    } else {
+      const to = f.to.value === '__new' ? f.newto.value.trim() : f.to.value;
+      if (!to) return toast('Escribe el nombre del módulo');
+      if (to === m) return toast('Elige otro módulo');
+      await moveExams(m, to);
+      toast(`Exámenes pasados a «${to}»`);
+    }
+    s.remove();
+    viewModules();
+  };
 }
 
 function examForm(exam) {
