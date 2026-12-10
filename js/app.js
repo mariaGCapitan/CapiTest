@@ -631,11 +631,17 @@ function importDialog(exam) {
 
 /* ---------- Un examen ---------- */
 
-// Alumnado que hace el examen: todo el grupo o solo quienes se marcaron al imprimir (por ejemplo, una recuperación).
+// Alumnado que hace el examen: todo el grupo o, si se imprimió solo para una parte (por ejemplo, una recuperación),
+// quienes tienen ya su hoja impresa más los marcados la última vez. Así, imprimir después a alguien que faltaba suma.
 function takers(exam, group) {
   const only = exam.printOpts?.only;
-  return group && only ? { ...group, students: group.students.filter(s => only.includes(s.id)) } : group;
+  if (!group || !only) return group;
+  const sheets = exam.printed?.sheets || {};
+  return { ...group, students: group.students.filter(s => only.includes(s.id) || sheets[s.id]) };
 }
+
+// Solo los marcados esta vez: es lo que va en el PDF.
+const pickedGroup = (group, ids) => group && ids ? { ...group, students: group.students.filter(s => ids.includes(s.id)) } : group;
 
 function printState(exam, group) {
   group = takers(exam, group);
@@ -890,6 +896,7 @@ function tabPrint(exam, el) {
   if (st === 'partial') html += `<div class="banner info">Hay alumnado nuevo en el grupo. Al generar el PDF se le crea su versión; las del resto no cambian.</div>`;
   if (st === 'ok') html += `<div class="banner ok">Versiones creadas el ${fmtDate(exam.printed.at)}. Si vuelves a generar el PDF, cada alumno o alumna conserva su misma versión.</div>`;
   const only = opts.only ? new Set(opts.only) : null;
+  const has = id => (st === 'ok' || st === 'partial') && !!exam.printed?.sheets[id];
   const all = g?.students || [];
   html += `<div class="card">
       <p style="margin-top:0"><b>${n}</b> ${n === 1 ? 'pregunta' : 'preguntas'}${exam.open?.length ? ` de test y <b>${exam.open.length}</b> para corregir a mano` : ''} · <b>${g?.students.length || 0}</b> ${(g?.students.length || 0) === 1 ? 'alumno/a' : 'alumnos/as'} de ${esc(g?.name || '—')}<br>
@@ -898,7 +905,7 @@ function tabPrint(exam, el) {
       ${all.length ? `<label class="check"><input type="checkbox" id="some" ${only ? 'checked' : ''}><span>Solo para una parte del grupo (por ejemplo, una recuperación)</span></label>
       <div id="who" class="who" ${only ? '' : 'hidden'}>
         <div class="row" style="margin-bottom:8px"><span class="grow muted small" id="whon"></span><button type="button" class="btn small" id="whoall">Todos</button><button type="button" class="btn small" id="whonone">Ninguno</button></div>
-        ${all.map(st => `<label class="check"><input type="checkbox" data-who="${st.id}" ${!only || only.has(st.id) ? 'checked' : ''}><span>${esc(st.name)}</span></label>`).join('')}
+        ${all.map(st => `<label class="check"><input type="checkbox" data-who="${st.id}" ${!only || only.has(st.id) ? 'checked' : ''}><span>${esc(st.name)}${has(st.id) ? ' <span class="muted small">· ya tiene hoja impresa</span>' : ''}</span></label>`).join('')}
       </div>` : ''}
       <label class="field"><span>Hojas de reserva sin nombre</span><input type="number" id="reserves" min="0" max="30" value="${opts.reserves}"></label>
       <button class="btn primary block" id="gen">Generar PDF</button>
@@ -925,9 +932,10 @@ function tabPrint(exam, el) {
     btn.disabled = true;
     btn.textContent = 'Generando…';
     try {
-      exam.printed = buildPrint(exam, takers(exam, g), reserves);
+      const forPdf = pickedGroup(g, exam.printOpts.only);
+      exam.printed = buildPrint(exam, forPdf, reserves);
       if (!sharedBy(exam)) await saveExam(exam);
-      const blob = examPDF(exam, takers(exam, g), await printSettings(), { duplex });
+      const blob = examPDF(exam, forPdf, await printSettings(), { duplex });
       state.pdf = { blob, filename: `CapiTest_${[exam.module, exam.title].filter(Boolean).map(safeName).join('_')}.pdf` };
       tabPrint(exam, el);
       showPdfOut();
