@@ -288,7 +288,7 @@ function viewExams() {
       const total = takers(e, g)?.students.length || 0;
       const done = Object.keys(e.results || {}).length;
       html += `<div class="examrow"><a class="card" style="border-left:4px solid ${tono}" href="#/examen/${e.id}">
-        <div class="card-title">${esc(e.title)}</div>
+        <div class="card-title">${esc(e.title)}${total && done >= total ? ' <span class="badge ok">✓ Corregido</span>' : ''}</div>
         <div class="muted">${esc(g?.name || 'Sin grupo')} · ${plural(e.questions.length, 'pregunta', 'preguntas')} · ${done}/${total} corregidos</div>
         ${sharedBy(e) ? `<span class="badge">De ${esc(e.ownerName || 'otra cuenta')}</span>` : e.compartido?.length ? `<span class="badge">Compartido con ${esc(e.compartido.map(x => x.nombre).join(', '))}</span>` : ''}
       </a>${sharedBy(e) ? '' : `<button class="iconbtn" data-delexam="${e.id}" aria-label="Borrar ${esc(e.title)}">🗑️</button>`}</div>`;
@@ -352,6 +352,8 @@ function examForm(exam) {
       <label class="field"><span>Grupo</span>
         <select name="group">${ownGroups().map(g => `<option value="${g.id}" ${g.id === e.groupId ? 'selected' : ''}>${esc(g.name)} (${g.students.length})</option>`).join('')}</select>
       </label>
+      <label class="check"><input type="checkbox" name="some" ${e.students ? 'checked' : ''}><span>Solo para una parte del grupo (por ejemplo, una recuperación)</span></label>
+      <div id="who" class="who" ${e.students ? '' : 'hidden'}></div>
       <label class="field"><span>Penalización por error</span>
         <select name="pen">
           ${PENALTIES.map(p => `<option value="${p.v}" ${Math.abs(p.v - e.penalty) < 1e-6 ? 'selected' : ''}>${p.v ? 'Resta ' + p.t : p.t}</option>`).join('')}
@@ -374,6 +376,22 @@ function examForm(exam) {
       </div>
     </form>`);
   const f = s.querySelector('#ef');
+  const who = s.querySelector('#who');
+  const picked = () => [...who.querySelectorAll('[data-who]')].filter(c => c.checked).map(c => c.dataset.who);
+  const count = () => { who.querySelector('#whon').textContent = `${picked().length} de ${who.querySelectorAll('[data-who]').length} marcados`; };
+  const drawWho = keep => {
+    const g = groupById(f.group.value);
+    const sheets = exam?.groupId === f.group.value ? exam.printed?.sheets || {} : {};
+    who.innerHTML = `<div class="row" style="margin-bottom:8px"><span class="grow muted small" id="whon"></span><button type="button" class="btn small" data-all>Todos</button><button type="button" class="btn small" data-none>Ninguno</button></div>
+      ${(g?.students || []).map(st => `<label class="check"><input type="checkbox" data-who="${st.id}" ${keep?.includes(st.id) ? 'checked' : ''}><span>${esc(st.name)}${sheets[st.id] ? ' <span class="muted small">· ya tiene hoja impresa</span>' : ''}</span></label>`).join('')}`;
+    who.querySelector('[data-all]').onclick = () => { who.querySelectorAll('[data-who]').forEach(c => (c.checked = true)); count(); };
+    who.querySelector('[data-none]').onclick = () => { who.querySelectorAll('[data-who]').forEach(c => (c.checked = false)); count(); };
+    who.querySelectorAll('[data-who]').forEach(c => (c.onchange = count));
+    count();
+  };
+  drawWho(e.students || []);
+  f.some.onchange = () => { who.hidden = !f.some.checked; };
+  f.group.onchange = () => drawWho([]);
   if (f.modsel) f.modsel.onchange = () => { s.querySelector('#modnew').hidden = f.modsel.value !== '__new'; };
   f.pen.onchange = () => { s.querySelector('#pencustom').hidden = f.pen.value !== 'custom'; };
   s.querySelector('[data-close]').onclick = closeModal;
@@ -394,9 +412,11 @@ function examForm(exam) {
     }
     const title = f.elements.title.value.trim() || imported?.title || '';
     if (!title) return toast('Escribe el título del examen');
+    if (f.some.checked && !picked().length) return toast('Marca a quién es el examen');
     const target = exam || { id: uid(6), created: Date.now(), questions: [], results: {}, printed: null };
     Object.assign(target, { title, module, groupId: f.group.value, penalty, shuffleQ: f.sq.checked, shuffleO: f.so.checked });
     if (f.guias.checked) target.sheet = 'guias'; else delete target.sheet;
+    if (f.some.checked) target.students = picked(); else delete target.students;
     if (imported) { target.questions = imported.questions; target.open = imported.open; }
     await saveExam(target);
     closeModal();
@@ -631,17 +651,11 @@ function importDialog(exam) {
 
 /* ---------- Un examen ---------- */
 
-// Alumnado que hace el examen: todo el grupo o, si se imprimió solo para una parte (por ejemplo, una recuperación),
-// quienes tienen ya su hoja impresa más los marcados la última vez. Así, imprimir después a alguien que faltaba suma.
+// Alumnado que hace el examen: todo el grupo o solo la parte elegida en su configuración (por ejemplo, una recuperación).
 function takers(exam, group) {
-  const only = exam.printOpts?.only;
-  if (!group || !only) return group;
-  const sheets = exam.printed?.sheets || {};
-  return { ...group, students: group.students.filter(s => only.includes(s.id) || sheets[s.id]) };
+  const ids = exam.students;
+  return group && ids ? { ...group, students: group.students.filter(s => ids.includes(s.id)) } : group;
 }
-
-// Solo los marcados esta vez: es lo que va en el PDF.
-const pickedGroup = (group, ids) => group && ids ? { ...group, students: group.students.filter(s => ids.includes(s.id)) } : group;
 
 function printState(exam, group) {
   group = takers(exam, group);
@@ -893,47 +907,32 @@ function tabPrint(exam, el) {
   if (!pointsOk(exam)) html += `<div class="banner warn">Falta repartir la nota entre el test y las preguntas para corregir a mano (pestaña Preguntas).</div>`;
   if (st === 'stale') html += `<div class="banner warn">Las preguntas han cambiado desde la última impresión. Al generar el PDF se crean versiones nuevas y las hojas impresas antes dejan de valer.</div>`;
   if (st === 'layout') html += `<div class="banner warn">Has cambiado el tipo de hoja de respuestas. Al generar el PDF se crean hojas nuevas y las impresas antes dejan de valer.</div>`;
-  if (st === 'partial') html += `<div class="banner info">Hay alumnado nuevo en el grupo. Al generar el PDF se le crea su versión; las del resto no cambian.</div>`;
+  if (st === 'partial') html += `<div class="banner info">Hay alumnado sin hoja impresa. Al generar el PDF se le crea su versión; las del resto no cambian.</div>`;
   if (st === 'ok') html += `<div class="banner ok">Versiones creadas el ${fmtDate(exam.printed.at)}. Si vuelves a generar el PDF, cada alumno o alumna conserva su misma versión.</div>`;
-  const only = opts.only ? new Set(opts.only) : null;
-  const has = id => (st === 'ok' || st === 'partial') && !!exam.printed?.sheets[id];
-  const all = g?.students || [];
+  const who = takers(exam, g);
+  const total = who?.students.length || 0;
+  const missing = st === 'partial' ? who.students.filter(x => !exam.printed.sheets[x.id]) : [];
   html += `<div class="card">
-      <p style="margin-top:0"><b>${n}</b> ${n === 1 ? 'pregunta' : 'preguntas'}${exam.open?.length ? ` de test y <b>${exam.open.length}</b> para corregir a mano` : ''} · <b>${g?.students.length || 0}</b> ${(g?.students.length || 0) === 1 ? 'alumno/a' : 'alumnos/as'} de ${esc(g?.name || '—')}<br>
+      <p style="margin-top:0"><b>${n}</b> ${n === 1 ? 'pregunta' : 'preguntas'}${exam.open?.length ? ` de test y <b>${exam.open.length}</b> para corregir a mano` : ''} · <b>${total}</b> ${total === 1 ? 'alumno/a' : 'alumnos/as'} ${exam.students ? `(parte de ${esc(g?.name || '—')})` : `de ${esc(g?.name || '—')}`}<br>
       <span class="muted">${exam.shuffleQ ? 'Preguntas barajadas' : 'Preguntas en orden'} · ${exam.shuffleO ? 'respuestas barajadas' : 'respuestas en orden'}${exam.sheet === 'guias' ? ' · hoja con guías' : ''}</span></p>
       <label class="check"><input type="checkbox" id="duplex" ${opts.duplex ? 'checked' : ''}><span>Impresión a doble cara (la hoja de respuestas queda sola en su folio)</span></label>
-      ${all.length ? `<label class="check"><input type="checkbox" id="some" ${only ? 'checked' : ''}><span>Solo para una parte del grupo (por ejemplo, una recuperación)</span></label>
-      <div id="who" class="who" ${only ? '' : 'hidden'}>
-        <div class="row" style="margin-bottom:8px"><span class="grow muted small" id="whon"></span><button type="button" class="btn small" id="whoall">Todos</button><button type="button" class="btn small" id="whonone">Ninguno</button></div>
-        ${all.map(st => `<label class="check"><input type="checkbox" data-who="${st.id}" ${!only || only.has(st.id) ? 'checked' : ''}><span>${esc(st.name)}${has(st.id) ? ' <span class="muted small">· ya tiene hoja impresa</span>' : ''}</span></label>`).join('')}
-      </div>` : ''}
+      ${missing.length && missing.length < total ? `<label class="check"><input type="checkbox" id="onlymissing" checked><span>Solo las hojas que faltan: ${missing.map(x => esc(x.name)).join(', ')}</span></label>` : ''}
       <label class="field"><span>Hojas de reserva sin nombre</span><input type="number" id="reserves" min="0" max="30" value="${opts.reserves}"></label>
       <button class="btn primary block" id="gen">Generar PDF</button>
     </div>
     <div id="out"></div>
     <p class="muted small">Cada alumno o alumna recibe la hoja de respuestas con su nombre y su código QR, y detrás su examen. Imprime al 100 % (tamaño real), sin «ajustar a la página».</p>`;
   el.innerHTML = html;
-  const picked = () => $$('[data-who]', el).filter(c => c.checked).map(c => c.dataset.who);
-  const count = () => { if ($('#whon')) $('#whon').textContent = `${picked().length} de ${all.length} marcados`; };
-  if ($('#some')) {
-    $('#some').onchange = () => { $('#who').hidden = !$('#some').checked; };
-    $('#whoall').onclick = () => { $$('[data-who]', el).forEach(c => (c.checked = true)); count(); };
-    $('#whonone').onclick = () => { $$('[data-who]', el).forEach(c => (c.checked = false)); count(); };
-    $$('[data-who]', el).forEach(c => (c.onchange = count));
-    count();
-  }
   $('#gen').onclick = async () => {
     const reserves = Math.max(0, Math.min(30, parseInt($('#reserves').value, 10) || 0));
     const duplex = $('#duplex').checked;
-    const some = $('#some')?.checked;
-    if (some && !picked().length && !reserves) return toast('Marca a quién es el examen o pon alguna hoja de reserva');
-    exam.printOpts = { duplex, reserves, ...(some ? { only: picked() } : {}) };
+    exam.printOpts = { duplex, reserves };
     const btn = $('#gen');
     btn.disabled = true;
     btn.textContent = 'Generando…';
     try {
-      const forPdf = pickedGroup(g, exam.printOpts.only);
-      exam.printed = buildPrint(exam, forPdf, reserves);
+      const forPdf = $('#onlymissing')?.checked ? { ...who, students: missing } : who;
+      exam.printed = buildPrint(exam, who, reserves);
       if (!sharedBy(exam)) await saveExam(exam);
       const blob = examPDF(exam, forPdf, await printSettings(), { duplex });
       state.pdf = { blob, filename: `CapiTest_${[exam.module, exam.title].filter(Boolean).map(safeName).join('_')}.pdf` };
