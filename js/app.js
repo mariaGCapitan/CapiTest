@@ -324,24 +324,37 @@ async function removeExam(exam) {
 /* ---------- Módulos ---------- */
 
 // Un módulo es el nombre que llevan los exámenes; aquí se cambia o se borra en todos los tuyos a la vez.
+// Los creados aquí, aún sin exámenes, se guardan en los ajustes de la cuenta.
+const sortEs = list => [...new Set(list.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+const ownModules = () => sortEs([...state.exams.filter(e => !sharedBy(e)).map(e => e.module), ...(state.settings.modulos || [])]);
+const setSavedModules = list => saveSettings({ modulos: sortEs(list) });
+
 function viewModules() {
   setHeader('Módulos');
   setNav('modulos');
   const own = state.exams.filter(e => !sharedBy(e));
-  const mods = [...new Set(own.map(e => e.module).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  const mods = ownModules();
   const shared = [...new Set(state.exams.filter(sharedBy).map(e => e.module).filter(m => m && !mods.includes(m)))];
   const count = m => own.filter(e => e.module === m).length;
-  main().innerHTML = mods.length
+  main().innerHTML = `<button class="btn primary block" id="nm">+ Nuevo módulo</button><div style="height:12px"></div>` + (mods.length
     ? `<div class="card"><ul class="students">${mods.map((m, i) => `<li><span>${esc(m)} <span class="muted small">· ${plural(count(m), 'examen', 'exámenes')}</span></span><button class="iconbtn" data-rn="${i}" aria-label="Cambiar el nombre">✎</button><button class="iconbtn" data-del="${i}" aria-label="Borrar">🗑️</button></li>`).join('')}</ul></div>
-      ${shared.length ? `<p class="muted small">${shared.map(esc).join(', ')}: ${shared.length === 1 ? 'es de un examen compartido contigo; solo lo puede cambiar quien lo creó' : 'son de exámenes compartidos contigo; solo los puede cambiar quien los creó'}.</p>` : ''}
-      <p class="muted small">Los módulos se crean al crear un examen.</p>`
-    : '<p class="empty">Todavía no hay módulos.<br>Se crean al crear un examen</p>';
+      ${shared.length ? `<p class="muted small">${shared.map(esc).join(', ')}: ${shared.length === 1 ? 'es de un examen compartido contigo; solo lo puede cambiar quien lo creó' : 'son de exámenes compartidos contigo; solo los puede cambiar quien los creó'}.</p>` : ''}`
+    : '<p class="empty">Todavía no hay módulos</p>');
+  $('#nm').onclick = async () => {
+    const name = (await askText('Nombre del módulo nuevo', '', { ok: 'Crear' }))?.trim();
+    if (!name) return;
+    if (mods.includes(name)) return toast(`Ya hay un módulo «${name}»`);
+    await setSavedModules([...(state.settings.modulos || []), name]);
+    toast(`Módulo «${name}» creado`);
+    viewModules();
+  };
   $$('[data-rn]').forEach(b => (b.onclick = async () => {
     const old = mods[b.dataset.rn];
     const name = (await askText('Nombre del módulo', old))?.trim();
     if (!name || name === old) return;
     if (mods.includes(name) && !await ask(`Ya hay un módulo «${name}». Sus exámenes y los de «${old}» quedarán juntos. ¿Seguir?`, { ok: 'Seguir' })) return;
     await moveExams(old, name);
+    if (state.settings.modulos?.includes(old)) await setSavedModules([...state.settings.modulos.filter(x => x !== old), name]);
     toast(`Módulo «${name}» guardado`);
     viewModules();
   }));
@@ -355,8 +368,15 @@ async function moveExams(from, to) {
   }
 }
 
-function deleteModule(m, mods) {
+async function deleteModule(m, mods) {
   const list = state.exams.filter(e => !sharedBy(e) && e.module === m);
+  const forget = () => state.settings.modulos?.includes(m) ? setSavedModules(state.settings.modulos.filter(x => x !== m)) : null;
+  if (!list.length) {
+    if (!await ask(`¿Borrar el módulo «${m}»? No tiene exámenes.`, { ok: 'Borrar', danger: true })) return;
+    await forget();
+    toast(`Módulo «${m}» borrado`);
+    return viewModules();
+  }
   const others = mods.filter(x => x !== m);
   const s = dialog(`<h3>Borrar «${esc(m)}»</h3>
     <p class="ask-msg">Tiene ${plural(list.length, 'examen', 'exámenes')}: ${list.map(e => `«${esc(e.title)}»`).join(', ')}. ¿Qué hago con ${list.length === 1 ? 'él' : 'ellos'}?</p>
@@ -380,9 +400,9 @@ function deleteModule(m, mods) {
     s.querySelector('#dl').hidden = !del;
     f.newto.hidden = del || f.to.value !== '__new';
   };
-  f.what.forEach ? f.what.forEach(r => (r.onchange = sync)) : null;
+  f.what.forEach(r => (r.onchange = sync));
   if (f.to.tagName === 'SELECT') f.to.onchange = sync;
-  s.querySelector('[data-close]').onclick = () => s.remove();
+  s.querySelector('[data-close]').onclick = () => s.parentElement.remove();
   f.onsubmit = async ev => {
     ev.preventDefault();
     if (f.what.value === 'del') {
@@ -396,7 +416,8 @@ function deleteModule(m, mods) {
       await moveExams(m, to);
       toast(`Exámenes pasados a «${to}»`);
     }
-    s.remove();
+    await forget();
+    s.parentElement.remove();
     viewModules();
   };
 }
@@ -417,7 +438,7 @@ function examForm(exam) {
     s.querySelector('[data-close]').onclick = closeModal;
     return;
   }
-  const modules = [...new Set(state.exams.map(e => e.module).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  const modules = sortEs([...state.exams.map(e => e.module), ...(state.settings.modulos || [])]);
   const e = exam || { title: '', module: modules[0] || '', groupId: ownGroups()[0].id, penalty: 0.25, shuffleQ: true, shuffleO: true, sheet: 'guias' };
   const known = PENALTIES.some(p => Math.abs(p.v - e.penalty) < 1e-6);
   const s = modal(`<h3>${exam ? 'Configuración del examen' : 'Nuevo examen'}</h3>
